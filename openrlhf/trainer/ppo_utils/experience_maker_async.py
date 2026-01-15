@@ -1,3 +1,4 @@
+import os
 from typing import List
 
 import ray
@@ -16,6 +17,10 @@ class SamplesGeneratorAsync(SamplesGenerator):
         llms = self.vllm_engines
         args = self.strategy.args
 
+        # Optional stop strings for vLLM (e.g., stop at </action> to reduce wasted tokens)
+        stop_strs_env = os.environ.get("OPENRLHF_VLLM_STOP_STRS", "")
+        stop_strs = [s for s in stop_strs_env.split("||") if s] if stop_strs_env else None
+
         sampling_params = SamplingParams(
             temperature=kwargs.get("temperature", 1.0),
             top_p=kwargs.get("top_p", 1.0),
@@ -23,6 +28,8 @@ class SamplesGeneratorAsync(SamplesGenerator):
             max_tokens=kwargs.get("max_new_tokens", 1024),
             min_tokens=kwargs.get("min_new_tokens", 1),
             skip_special_tokens=kwargs.get("skip_special_tokens", False),
+            include_stop_str_in_output=True,
+            stop=stop_strs,
             logprobs=1 if args.enable_vllm_is_correction else None,
         )
         truncate_length = self.prompt_max_len + kwargs.get("max_new_tokens", 1024)

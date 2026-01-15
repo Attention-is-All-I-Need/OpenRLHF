@@ -320,6 +320,10 @@ class BasePPOTrainer(ABC):
         )
 
         # Create train dataset
+        # 为 RL 训练提供更稳定的学习信号：先 shuffle 再截断到 max_samples，
+        # 否则每个 epoch 都是同一段固定前缀数据，容易“看起来 reward 不涨/学不动”。
+        if os.environ.get("OPENRLHF_SHUFFLE_PROMPTS", "1") == "1":
+            train_data = train_data.shuffle(seed=args.seed)
         train_data = train_data.select(range(min(args.max_samples, len(train_data))))
         prompts_dataset = PromptDataset(train_data, self.tokenizer, strategy, input_template=args.input_template)
         prompts_dataloader = strategy.setup_dataloader(

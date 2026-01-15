@@ -1,5 +1,7 @@
 from typing import Optional
 
+import os
+
 import deepspeed
 import torch
 import torch.distributed as dist
@@ -11,6 +13,19 @@ from transformers.integrations.deepspeed import HfDeepSpeedConfig
 
 from .ring_attn_utils import gather_and_pad_tensor, unpad_and_slice_tensor
 from .utils import compute_entropy, log_probs_from_logits
+
+# 是否可用 flash-attn 的 triton cross entropy（可在 fp32 下避免巨大的 log_softmax 峰值内存）
+# 在 GH200/环境不完整时该 import 可能失败；失败则不强制将 logits 转为 fp32，避免 OOM。
+_HAS_FLASH_ATTN_TRITON_CE = False
+try:
+    from flash_attn.ops.triton.cross_entropy import cross_entropy_loss  # noqa: F401
+
+    _HAS_FLASH_ATTN_TRITON_CE = True
+except Exception:
+    _HAS_FLASH_ATTN_TRITON_CE = False
+
+# 强制保持 bf16 logits（避免 fp32 logits 导致的巨大峰值显存/OOM）
+_FORCE_BF16_LOGITS = os.environ.get("OPENRLHF_FORCE_BF16_LOGITS", "0") == "1"
 
 
 class Actor(nn.Module):
@@ -168,7 +183,10 @@ class Actor(nn.Module):
 
         output = self.model(sequences, attention_mask=foward_attention_mask, position_ids=position_ids)
         # https://github.com/OpenRLHF/OpenRLHF/pull/634
-        output["logits"] = output["logits"].to(torch.float32)
+        # ⚠️ 硬编码禁用 fp32 logits 转换：8B 模型 + 8192 seq len 会导致 70GB+ 峰值显存 OOM
+        # 原代码: if _HAS_FLASH_ATTN_TRITON_CE: output["logits"] = output["logits"].to(torch.float32)
+        # 保持 bf16 logits，log_probs_from_logits 内部会处理精度
+        pass  # 不转换 fp32
 
         if return_entropy:
             assert return_output

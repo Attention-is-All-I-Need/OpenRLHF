@@ -157,6 +157,22 @@ def create_vllm_engines(
         )
 
         additional_kwargs = {}
+
+        # 可选：通过环境变量控制 vLLM 并发，减少 KV cache 不足导致的 preemption/recompute
+        # 例如：OPENRLHF_VLLM_MAX_NUM_SEQS=64
+        env_max_num_seqs = os.environ.get("OPENRLHF_VLLM_MAX_NUM_SEQS")
+        if env_max_num_seqs:
+            try:
+                additional_kwargs["max_num_seqs"] = int(env_max_num_seqs)
+            except Exception:
+                pass
+
+        env_max_num_batched_tokens = os.environ.get("OPENRLHF_VLLM_MAX_NUM_BATCHED_TOKENS")
+        if env_max_num_batched_tokens:
+            try:
+                additional_kwargs["max_num_batched_tokens"] = int(env_max_num_batched_tokens)
+            except Exception:
+                pass
         if logprobs_mode:
             additional_kwargs["logprobs_mode"] = logprobs_mode
             additional_kwargs["max_logprobs"] = 1

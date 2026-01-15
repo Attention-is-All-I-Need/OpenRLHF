@@ -77,6 +77,7 @@ class ActorPPOTrainer(ABC):
             vllm_is_truncated_threshold=(
                 self.args.vllm_is_truncated_threshold if self.args.enable_vllm_is_correction else None
             ),
+            use_icepop=self.args.use_icepop,
         )
 
         # Mixtral 8x7b
@@ -440,12 +441,20 @@ class PolicyModelActor(BaseModelActor):
             actor, lr=args.actor_learning_rate, betas=strategy.args.adam_betas, weight_decay=args.l2
         )
 
+        # 部分调度器（如 transformers 自带的 cosine/linear）不接受 min_lr 参数。
+        # 只有带 _with_min_lr 的调度器才需要该参数，否则传入会报 TypeError。
+        scheduler_kwargs = (
+            {"min_lr": args.actor_learning_rate * 0.1}
+            if args.lr_scheduler in {"cosine_with_min_lr", "linear_with_min_lr", "polynomial_with_min_lr"}
+            else {}
+        )
+
         actor_scheduler = get_scheduler(
             args.lr_scheduler,
             actor_optim,
             num_warmup_steps=math.ceil(max_steps * args.lr_warmup_ratio),
             num_training_steps=max_steps,
-            scheduler_specific_kwargs={"min_lr": args.actor_learning_rate * 0.1},
+            scheduler_specific_kwargs=scheduler_kwargs,
         )
 
         if args.gradient_checkpointing:
